@@ -45,7 +45,7 @@ if (!exists("GAME_GUIDE_UI", inherits = TRUE)) {
 
 # ---- public-deployment guards -------------------------------------------------------------
 options(shiny.maxRequestSize = 5 * 1024^2, shiny.reactlog = FALSE)
-MAX_ROWS <- 20000L; MAX_COLS <- 60L; MAX_FILES <- 10L; MAX_PASTE_CHARS <- 200000L
+MAX_ROWS <- 20000L; MAX_COLS <- 200L; MAX_FILES <- 10L; MAX_PASTE_CHARS <- 200000L
 LIM <- local({
   o <- .C("lottery_limits", out = double(5))$out
   list(max_draws = o[1], max_reps = o[2], max_trials = o[3], max_trial_cells = o[4], max_work = o[5])
@@ -61,7 +61,11 @@ engine_check <- function() {
 within_budget <- function(draws, reps, per_draw) {
   draws <= LIM$max_draws && reps <= LIM$max_reps && draws * reps * per_draw <= LIM$max_work
 }
-clamp_int <- function(x, lo, hi) { x <- suppressWarnings(as.numeric(x)); if (!is.finite(x)) x <- lo; as.integer(min(max(x, lo), hi)) }
+clamp_int <- function(x, lo, hi) {
+  x <- suppressWarnings(as.numeric(x))
+  if (!is.finite(x)) x <- lo
+  as.integer(min(max(x, lo), hi))
+}
 
 LAB_COLORS <- list(observed = "#1d4ed8", ideal = "#0d9488", exact = "#a21caf", clt = "#ea580c", alert = "#b91c1c", border = "#0f172a")
 BINOM7_THEORY <- choose(7, 0:7) / 128
@@ -113,28 +117,40 @@ read_data <- function(path, name) {
     probe <- readxl::read_excel(path, col_names = FALSE, n_max = 2, .name_repair = "minimal")
     head <- paste(unlist(probe), collapse = " ")
     if (grepl("ΑΠΟΤΕΛΕΣΜΑΤΑ", head, fixed = TRUE)) {
-      d <- as.data.frame(readxl::read_excel(path, skip = 3, col_names = FALSE, .name_repair = "unique"))
-      game <- if (grepl("EUROJACKPOT", head)) "euro"
-      else if (grepl("ΤΖΟΚΕΡ", head)) "tzoker"
-      else if (grepl("ΛΟΤΤΟ", head)) "lotto"
-      else if (grepl("ΠΡΟΤΟ", head)) "proto" else ""
-      if (game == "tzoker" && ncol(d) >= 8) names(d)[1:8] <- c("Draw", "Date", paste0("N", 1:5), "Joker")
-      if (game == "lotto" && ncol(d) >= 9) names(d)[1:9] <- c("Draw", "Date", paste0("N", 1:6), "Extra")
-      if (game == "euro" && ncol(d) >= 9) names(d)[1:9] <- c("Draw", "Date", paste0("N", 1:5), "E1", "E2")
+      d <- as.data.frame(readxl::read_excel(path, skip = 3, col_names = FALSE, n_max = MAX_ROWS + 1L, .name_repair = "unique"))
+      game <- if (grepl("EUROJACKPOT", head, ignore.case = TRUE) || grepl("euro", name, ignore.case = TRUE)) "euro"
+      else if (grepl("ΤΖΟΚΕΡ|JOKER", head, ignore.case = TRUE) || grepl("joker|tzoker", name, ignore.case = TRUE)) "tzoker"
+      else if (grepl("ΛΟΤΤΟ|LOTTO", head, ignore.case = TRUE) || grepl("lotto", name, ignore.case = TRUE)) "lotto"
+      else if (grepl("ΠΡΟΤΟ|PROTO", head, ignore.case = TRUE) || grepl("proto", name, ignore.case = TRUE)) "proto" else ""
+      if (game == "tzoker" && ncol(d) >= 8) {
+        d <- d[, 1:8, drop = FALSE]
+        names(d) <- c("Draw", "Date", paste0("N", 1:5), "Joker")
+      }
+      if (game == "lotto" && ncol(d) >= 9) {
+        d <- d[, 1:9, drop = FALSE]
+        names(d) <- c("Draw", "Date", paste0("N", 1:6), "Extra")
+      }
+      if (game == "euro" && ncol(d) >= 9) {
+        d <- d[, 1:9, drop = FALSE]
+        names(d) <- c("Draw", "Date", paste0("N", 1:5), "E1", "E2")
+      }
       if (game == "euro" && ncol(d) == 8) {
         parts <- regmatches(as.character(d[[8]]), gregexpr("[0-9]+", as.character(d[[8]])))
         names(d)[1:7] <- c("Draw", "Date", paste0("N", 1:5))
         d$E1 <- vapply(parts, function(v) if (length(v) >= 1) as.numeric(v[1]) else NA_real_, numeric(1))
         d$E2 <- vapply(parts, function(v) if (length(v) >= 2) as.numeric(v[2]) else NA_real_, numeric(1))
       }
-      if (game == "proto" && ncol(d) >= 9) names(d)[1:9] <- c("Draw", "Date", paste0("D", 1:7))
+      if (game == "proto" && ncol(d) >= 9) {
+        d <- d[, 1:9, drop = FALSE]
+        names(d) <- c("Draw", "Date", paste0("D", 1:7))
+      }
       if (game == "proto" && ncol(d) >= 3 && ncol(d) < 9) {
         names(d)[1:3] <- c("Draw", "Date", "Proto")
         d <- cbind(d, as.data.frame(proto_split(d$Proto)))
         names(d)[(ncol(d) - 6):ncol(d)] <- paste0("D", 1:7)
       }
     } else {
-      d <- as.data.frame(readxl::read_excel(path))
+      d <- as.data.frame(readxl::read_excel(path, n_max = MAX_ROWS + 1L))
     }
   } else if (e == "csv") {
     d <- read.csv(path, check.names = FALSE, fileEncoding = "UTF-8-BOM", nrows = MAX_ROWS + 1L)
@@ -142,10 +158,12 @@ read_data <- function(path, name) {
   } else {
     stop("Only CSV/XLS/XLSX supported")
   }
-  keep <- apply(d, 1, function(v) any(!is.na(v) & nzchar(trimws(as.character(v)))))
-  d <- d[keep, , drop = FALSE]
+  keep_rows <- apply(d, 1, function(v) any(!is.na(v) & nzchar(trimws(as.character(v)))))
+  d <- d[keep_rows, , drop = FALSE]
+  keep_cols <- apply(d, 2, function(v) any(!is.na(v) & nzchar(trimws(as.character(v)))))
+  d <- d[, keep_cols, drop = FALSE]
   if (nrow(d) > MAX_ROWS) stop(sprintf("'%s' has more than %d rows.", name, MAX_ROWS), call. = FALSE)
-  if (ncol(d) > MAX_COLS) stop(sprintf("'%s' has more than %d columns.", name, MAX_COLS), call. = FALSE)
+  if (ncol(d) > MAX_COLS) stop(sprintf("'%s' has more than %d non-empty columns.", name, MAX_COLS), call. = FALSE)
   d$.source_file <- name
   d
 }
@@ -279,9 +297,9 @@ engine_lottery_stats <- function(x, b, r, reps, seed, w) {
           out_rolling = double(N), out_scalars = double(8))
   engine_check()
   pv <- o$out_p
-  p <- c(main_uniformity = pv[1], min_gap = pv[2], max_gap = pv[3], mean_max_gap = pv[4], rolling_scan = pv[5])
-  if (bm > 0L) p <- c(p, bonus_uniformity = pv[6])
-  if (bm == 2L) p <- c(p, two_bonus_gap = pv[7])
+  p <- c(min_gap = pv[2], max_gap = pv[3], mean_max_gap = pv[4], rolling_scan = pv[5])
+  if (bm == 1L) p <- c(p, bonus_uniformity = pv[6])
+  if (bm == 2L) p <- c(p, bonus_min_gap = pv[7])
   sums <- rowSums(x)
   clt_corr <- engine_clt(sums, engine_moments(n, m, 0, 1), min(reps, 5000L), seed + 23L)
   sc <- o$out_scalars
@@ -302,7 +320,8 @@ ui <- page_sidebar(
   theme = bs_theme(version = 5, bootswatch = "united", primary = "#e95420"),
   tags$head(
     tags$style(HTML(".tab-pane.active { overflow-y: auto; } .math-block { margin: 0.75rem 0; padding: 0.65rem 0.85rem; background: #f8fafc; border-left: 3px solid #e95420; border-radius: 4px; }")),
-    tags$script(src = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js", async = NA)
+    tags$script(src = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js", async = NA),
+    tags$script(HTML("Shiny.addCustomMessageHandler('typeset_math', function(msg) { if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise(); });"))
   ),
   sidebar = sidebar(
     width = 320,
@@ -361,8 +380,13 @@ server <- function(input, output, session) {
   rv <- reactiveValues(batches = list(), files = character(), last_upload_sig = NULL)
 
   push_batches <- function(new_batches, labels, append = TRUE) {
-    if (isTRUE(append)) { rv$batches <- c(rv$batches, new_batches); rv$files <- c(rv$files, labels) }
-    else { rv$batches <- new_batches; rv$files <- labels }
+    if (isTRUE(append)) {
+      rv$batches <- c(rv$batches, new_batches)
+      rv$files <- c(rv$files, labels)
+    } else {
+      rv$batches <- new_batches
+      rv$files <- labels
+    }
   }
   read_uploads <- function() {
     req(input$upload)
@@ -403,10 +427,28 @@ server <- function(input, output, session) {
   })
 
   observeEvent(input$undo_batch, {
-    if (length(rv$batches) > 0) { idx <- length(rv$batches); rv$batches <- rv$batches[-idx]; rv$files <- rv$files[-idx] }
+    if (length(rv$batches) > 0) {
+      idx <- length(rv$batches)
+      rv$batches <- rv$batches[-idx]
+      rv$files <- rv$files[-idx]
+    }
   })
-  observeEvent(input$replace_data, { req(input$upload); b <- safe_read(); req(b); push_batches(b, input$upload$name, append = FALSE) })
-  observeEvent(input$clear_files, { rv$batches <- list(); rv$files <- character(); rv$last_upload_sig <- NULL })
+  observeEvent(input$replace_data, {
+    if (!is.null(input$upload)) {
+      b <- safe_read(); req(b)
+      push_batches(b, input$upload$name, append = FALSE)
+    } else if (length(rv$batches) > 1) {
+      idx <- length(rv$batches)
+      push_batches(rv$batches[idx], rv$files[idx], append = FALSE)
+    } else {
+      showNotification("Upload a file first to replace the dataset.", type = "message")
+    }
+  })
+  observeEvent(input$clear_files, {
+    rv$batches <- list()
+    rv$files <- character()
+    rv$last_upload_sig <- NULL
+  })
 
   raw <- reactive({
     req(length(rv$batches) > 0)
@@ -442,7 +484,24 @@ server <- function(input, output, session) {
     if (has_euro_gap) nav_show("tabs", "euro_gap") else nav_hide("tabs", "euro_gap")
     if (isTRUE(reset_overview)) nav_select("tabs", "overview")
   }
-  observeEvent(input$game, { sync_game_tabs(rules(), reset_overview = TRUE) }, ignoreInit = FALSE)
+  observeEvent(input$game, {
+    sync_game_tabs(rules(), reset_overview = TRUE)
+    if (length(rv$batches) > 0) {
+      d <- tryCatch(raw(), error = function(e) NULL)
+      if (!is.null(d)) {
+        nm <- setdiff(names(d), ".source_file")
+        r <- rules()
+        if (r["bm"] > 0) {
+          if (identical(input$game, "euro") || r["bm"] == 2L) {
+            g <- grep("^E[12]$|star|bonus", nm, value = TRUE, ignore.case = TRUE)
+          } else {
+            g <- grep("joker|bonus|extra|star|^E[12]$", nm, value = TRUE, ignore.case = TRUE)
+          }
+          updateSelectInput(session, "bonus", choices = nm, selected = head(g, r["bm"]))
+        }
+      }
+    }
+  }, ignoreInit = FALSE)
   observeEvent(list(input$n, input$m, input$bn, input$bm), { if (identical(input$game, "custom")) sync_game_tabs(rules(), FALSE) }, ignoreInit = TRUE)
 
   observeEvent(input$tabs, {
@@ -463,13 +522,27 @@ server <- function(input, output, session) {
   })
   output$bonus_ui <- renderUI({
     req(input$game != "proto"); d <- raw(); nm <- setdiff(names(d), ".source_file"); r <- rules(); req(r["bm"] > 0)
-    g <- grep("joker|bonus|extra|^E[12]$|star", nm, value = TRUE, ignore.case = TRUE)
-    selectInput("bonus", "Bonus columns", nm, selected = head(g, r["bm"]), multiple = TRUE)
+    if (identical(input$game, "euro") || r["bm"] == 2L) {
+      g <- grep("^E[12]$|star|bonus", nm, value = TRUE, ignore.case = TRUE)
+      if (length(g) < r["bm"]) {
+        extra <- setdiff(grep("joker|extra", nm, value = TRUE, ignore.case = TRUE), g)
+        g <- c(g, extra)
+      }
+    } else {
+      g <- grep("joker|bonus|extra|star|^E[12]$", nm, value = TRUE, ignore.case = TRUE)
+    }
+    sel <- head(g, r["bm"])
+    if (length(sel) < r["bm"]) {
+      rem <- setdiff(nm, c("Draw", "Date", paste0("N", 1:20), sel))
+      sel <- head(c(sel, rem), r["bm"])
+    }
+    input_id <- paste0("bonus_", input$game, "_", as.integer(r["bm"]))
+    selectInput("bonus", "Bonus columns", nm, selected = sel, multiple = TRUE)
   })
   outputOptions(output, "main_ui", suspendWhenHidden = FALSE)
   outputOptions(output, "bonus_ui", suspendWhenHidden = FALSE)
 
-  result <- eventReactive(input$run, {
+  res <- eventReactive(input$run, {
     d <- raw(); r <- rules(); req(input$main)
     reps <- clamp_int(input$reps, 100, LIM$max_reps); seed <- clamp_int(input$seed, 1, 2000000000)
     trials <- clamp_int(input$trials, 50, LIM$max_trials)
@@ -502,9 +575,19 @@ server <- function(input, output, session) {
     z$duplicates <- if (length(ids)) sum(duplicated(d[[ids[1]]][good])) else NA_integer_
     z$total <- nrow(d); z$rejected <- sum(!good); z$is_proto <- input$game == "proto"
     z$game <- input$game; z$rules <- r; z$files <- rv$files; z$seed <- seed
+    src_files <- unique(as.character(d$.source_file))
+    mixed_sources <- length(src_files) > 1 && (
+      (input$game == "tzoker" && any(grepl("euro", src_files, ignore.case = TRUE))) ||
+      (input$game == "euro" && any(grepl("joker|tzoker", src_files, ignore.case = TRUE)))
+    )
+    if (isTRUE(mixed_sources)) {
+      showNotification("Stacked files appear to mix different games; verify your game selection and column mapping.", type = "warning")
+    }
+    if (!z$is_proto && !is.null(b) && r["bn"] > 0 && max(b, na.rm = TRUE) < r["bn"] * 0.65) {
+      showNotification(sprintf("Bonus column values max at %d (pool 1..%d); check bonus column mapping.", as.integer(max(b, na.rm = TRUE)), as.integer(r["bn"])), type = "warning")
+    }
     z
   })
-  res <- reactive({ req(result()); result() })
 
   tbl <- reactive({
     p <- res()$p
@@ -687,56 +770,67 @@ server <- function(input, output, session) {
     if (z$is_proto) {
       lbl <- as.character(0:9)
       obs_c <- as.numeric(z$counts)
-      exp_c <- rep(z$N * 7 / 10, length(lbl))
-      xlab <- "Digit"
+      d <- data.frame(item = factor(lbl, levels = lbl), count = obs_c)
+      ggplot(d, aes(x = item, y = count)) +
+        geom_col(width = 0.74, fill = LAB_COLORS$observed, colour = LAB_COLORS$border, linewidth = 0.35) +
+        labs(title = "PROTO digit counts (observed only)", x = "Digit", y = "Count") + theme_lab()
     } else {
       r <- z$rules
       n_pool <- as.integer(r["n"])
       lbl <- as.character(seq_len(n_pool))
       obs_c <- as.numeric(z$maincounts)[seq_len(n_pool)]
-      exp_c <- rep(z$N * r["m"] / r["n"], length(lbl))
-      xlab <- "Number"
+      d <- data.frame(item = factor(lbl, levels = lbl), count = obs_c)
+      ggplot(d, aes(x = item, y = count)) +
+        geom_col(width = 0.74, fill = LAB_COLORS$observed, colour = LAB_COLORS$border, linewidth = 0.35) +
+        labs(title = "Main number counts (observed only, no replacement)", x = "Number", y = "Count") + theme_lab()
     }
-    d <- data.frame(
-      item = factor(rep(lbl, 2), levels = lbl),
-      count = c(obs_c, exp_c),
-      series = factor(rep(c("Observed", "Theoretical (fair model)"), each = length(lbl)),
-                      levels = c("Observed", "Theoretical (fair model)"))
-    )
-    ggplot(d, aes(x = item, y = count, fill = series)) +
-      geom_col(position = position_dodge(width = 0.8), width = 0.74, colour = LAB_COLORS$border, linewidth = 0.35) +
-      scale_fill_manual(values = c("Observed" = LAB_COLORS$observed, "Theoretical (fair model)" = LAB_COLORS$ideal), drop = FALSE) +
-      labs(title = "Main number / digit counts", x = xlab, y = "Count", fill = NULL) + theme_lab()
   })
 
   output$bonus_explain <- renderPrint({
     z <- res(); req(!z$is_proto, !is.null(z$bonuscounts))
-    cat("Bonus uniformity p =", signif(z$p["bonus_uniformity"], 4), "| expected per value =", round(z$bonus_expected, 2), "\n")
+    b_picks <- as.integer(z$rules["bm"])
+    bu <- if ("bonus_uniformity" %in% names(z$p)) z$p[["bonus_uniformity"]] else NA_real_
+    if (identical(b_picks, 1L) && is.finite(bu)) {
+      cat("Single-ball bonus draw: uniformity p =", signif(bu, 4),
+          "| expected per value =", round(z$bonus_expected, 2), "\n")
+    } else {
+      cat("Multi-ball bonus draw: observed counts only (uniformity tests apply only to single-ball draws).\n",
+          "Total bonus draws =", z$N * max(1L, b_picks), "| mean gap =", round(z$bonus_mean_gap, 3), "\n")
+    }
   })
   output$bonus_plot <- renderPlot({
-    z <- res(); req(!z$is_proto, !is.null(z$bonuscounts))
+    z <- res(); req(!z$is_proto, !is.null(z$bonuscounts), length(z$bonuscounts) > 0)
     obs_c <- as.numeric(z$bonuscounts)
     lbl <- as.character(seq_along(obs_c))
-    exp_c <- rep(as.numeric(z$bonus_expected), length(obs_c))
-    d <- data.frame(
-      val = factor(rep(lbl, 2), levels = lbl),
-      count = c(obs_c, exp_c),
-      series = factor(rep(c("Observed", "Theoretical (fair model)"), each = length(lbl)),
-                      levels = c("Observed", "Theoretical (fair model)"))
-    )
-    ggplot(d, aes(x = val, y = count, fill = series)) +
-      geom_col(position = position_dodge(width = 0.8), width = 0.74, colour = LAB_COLORS$border, linewidth = 0.35) +
-      scale_fill_manual(values = c("Observed" = LAB_COLORS$observed, "Theoretical (fair model)" = LAB_COLORS$ideal), drop = FALSE) +
-      labs(title = "Bonus counts", x = "Bonus value", y = "Count", fill = NULL) + theme_lab()
+    b_picks <- as.integer(z$rules["bm"])
+    if (b_picks == 1L) {
+      exp_c <- rep(as.numeric(z$bonus_expected), length(obs_c))
+      d <- data.frame(
+        val = factor(rep(lbl, 2), levels = lbl),
+        count = c(obs_c, exp_c),
+        series = factor(rep(c("Observed", "Theoretical (single-ball uniform)"), each = length(lbl)),
+                        levels = c("Observed", "Theoretical (single-ball uniform)"))
+      )
+      ggplot(d, aes(x = val, y = count, fill = series)) +
+        geom_col(position = position_dodge(width = 0.8), width = 0.74, colour = LAB_COLORS$border, linewidth = 0.35) +
+        scale_fill_manual(values = c("Observed" = LAB_COLORS$observed, "Theoretical (single-ball uniform)" = LAB_COLORS$ideal), drop = FALSE) +
+        labs(title = "Single-ball bonus counts vs uniform reference", x = "Bonus value", y = "Count", fill = NULL) + theme_lab()
+    } else {
+      d <- data.frame(val = factor(lbl, levels = lbl), count = obs_c)
+      ggplot(d, aes(x = val, y = count)) +
+        geom_col(width = 0.74, fill = LAB_COLORS$observed, colour = LAB_COLORS$border, linewidth = 0.35) +
+        labs(title = "Bonus counts (observed only; multi-ball draw)", x = "Bonus value", y = "Count") + theme_lab()
+    }
   })
 
   output$euro_explain <- renderPrint({
     z <- res(); req(!z$is_proto, !is.null(z$bonusgap))
-    cat("Two-bonus gap p =", signif(z$p["two_bonus_gap"], 4), "| mean gap =", round(z$bonus_mean_gap, 3), "\n")
+    cat("Two-bonus gap p =", signif(z$p["bonus_min_gap"], 4), "| mean gap =", round(z$bonus_mean_gap, 3), "\n")
   })
   output$euro_plot <- renderPlot({
     z <- res(); req(!z$is_proto, !is.null(z$bonusgap))
-    k <- min(length(z$bonusgap), length(z$bonus_exp_gap))
+    bn_max_gap <- max(1L, as.integer(z$bonus_pool) - 1L)
+    k <- min(length(z$bonusgap), length(z$bonus_exp_gap), bn_max_gap)
     exp_p <- as.numeric(z$bonus_exp_gap)[seq_len(k)]
     if (sum(exp_p, na.rm = TRUE) > 1.5) exp_p <- exp_p / z$N
     plot_compare(seq_len(k), z$bonusgap[seq_len(k)], exp_p, "Bonus star gap |B2 - B1|", "Gap")

@@ -119,16 +119,18 @@ statistic and avoids this issue.</p>
 )---",
 
 bonus = r"---(
-<p>The bonus number(s) (TZOKER joker 1/20, Eurojackpot stars 2/12, LOTTO extra) are tested exactly like the main numbers: expected count \(E=Nb/n_b\) per value, Pearson \(\chi^2\) and a Monte Carlo p-value.</p>
-<p>The LOTTO extra number is drawn from the numbers not already chosen, but by symmetry its marginal law is still uniform on \(\{1,\dots,49\}\), so the same test applies.
-Rows where the extra number duplicates a main number are rejected as invalid data.</p>
+<p><b>One bonus ball</b> (TZOKER joker 1/20, LOTTO extra): tested like the main numbers. Expected count \(E=N/n_b\) per value, Pearson \(\chi^2\) and a Monte Carlo p-value.</p>
+<p>The LOTTO extra number is drawn from the numbers not already chosen, but by symmetry its marginal law is still uniform on \(\{1,\dots,49\}\), so the same test applies. Rows where the extra duplicates a main number are rejected as invalid data.</p>
+<p><b>Two or more bonus balls</b> (Eurojackpot stars 2/12): the balls are drawn without replacement, so no uniformity test is used. The Drakakis minimum-gap test is applied instead. Sort the \(b_m\) bonus balls from a pool of \(n_b\) and let \(D\) be the smallest adjacent gap:
+$$P(D\ge k)=\frac{\binom{n_b-(k-1)(b_m-1)}{b_m}}{\binom{n_b}{b_m}},\qquad P(D=k)=P(D\ge k)-P(D\ge k+1).$$
+For the two Eurojackpot stars this gives \(P(D=1)=11/66\approx0.167\). The p-value compares the observed minimum-gap distribution with the fair model by Monte Carlo. A rolling-window scan of the consecutive-pair rate is reported as well (oldest row first).</p>
 )---",
 
 euro_gap = r"---(
-<p>For two stars \(B_1\ne B_2\) drawn from \(\{1,\dots,n_b\}\) (Eurojackpot: \(n_b=12\)) the absolute difference \(G=|B_2-B_1|\) has the exact law
-$$P(G=g)=\frac{n_b-g}{\binom{n_b}{2}},\quad g=1,\dots,n_b-1,\qquad E[G]=\frac{n_b+1}{3}.$$
-For \(n_b=12\): \(P(G=1)=11/66\approx0.167\) and \(E[G]=4.33\).</p>
-<p>The observed gap proportions are compared with these values by Pearson \(\chi^2\) with a Monte Carlo p-value. It detects dependence between the two stars that the separate uniformity test cannot see.</p>
+<p>With two stars \(B_1\ne B_2\) from \(\{1,\dots,n_b\}\), \(D=|B_2-B_1|\) is the minimum gap, and \(P(D\ge k)=\binom{n_b-k+1}{2}\big/\binom{n_b}{2}\), which is the Drakakis law for \(m=2\). Hence
+$$P(D=g)=\frac{n_b-g}{\binom{n_b}{2}},\quad g=1,\dots,n_b-1,\qquad E[D]=\frac{n_b+1}{3}.$$
+For \(n_b=12\): \(P(D=1)=0.167\) and \(E[D]=4.33\).</p>
+<p>The reported p-value is the Drakakis minimum-gap Monte Carlo test, the same test as on the Bonus tab. It is not a uniformity test.</p>
 )---",
 
 positions = r"---(
