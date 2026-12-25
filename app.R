@@ -1,4 +1,4 @@
-# Lottery Integrity Lab v1.0 | Shiny interface -> native Rust engine
+# Lottery Integrity Lab v0.3 | Shiny interface -> native Rust engine
 # R handles file import, validation and plotting only. EVERY statistic is computed in lottery_engine.rs.
 # Build once:  cargo build --release     (Cargo.toml + lottery_engine.rs in the same folder)
 # install.packages(c("shiny", "bslib", "readxl", "ggplot2", "DT"))
