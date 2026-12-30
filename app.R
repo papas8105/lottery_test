@@ -23,7 +23,7 @@ if (!exists("THEORY_HTML", inherits = TRUE)) {
     path_mc = "<p>Whole-path supremum statistic with simultaneous 95% bound.</p>",
     max = "<p>Maximum adjacent gap against its exact/simulated law.</p>",
     rolling = "<p>Sliding-window scan statistic across ordered draws.</p>",
-    uniform = "<p>Chi-square uniformity test with Monte Carlo reference.</p>",
+    uniform = "<p>Descriptive ball/digit counts with expected E = N*m/n reference (no classical chi-square test for without-replacement draws).</p>",
     bonus = "<p>Bonus/extra number uniformity test.</p>",
     euro_gap = "<p>Exact distribution of |B2 - B1| for two bonus numbers.</p>",
     positions = "<p>PROTO per-position digit counts, chi-square, and adjacent correlations.</p>",
@@ -40,7 +40,7 @@ if (!exists("THEORY_REFERENCES", inherits = TRUE)) {
   THEORY_REFERENCES <- tags$div(class = "math-block", HTML("<p>Diagnostics test compatibility with a fair-draw model.</p>"))
 }
 if (!exists("GAME_GUIDE_UI", inherits = TRUE)) {
-  GAME_GUIDE_UI <- function() tags$p("TZOKER 5/45+1/20, Eurojackpot 5/50+2/12, LOTTO 6/49+extra, PROTO 7 digits (0-9).")
+  GAME_GUIDE_UI <- function() tags$p("TZOKER 5/45+1/20, Eurojackpot 5/50+2/12, LOTTO 6/49+extra (or 6/49 after October 2023), PROTO 7 digits (0-9).")
 }
 
 # ---- public-deployment guards -------------------------------------------------------------
@@ -314,6 +314,15 @@ engine_lottery_stats <- function(x, b, r, reps, seed, w) {
        clt_corr = clt_corr, window = w, rolling = o$out_rolling)
 }
 
+README_HTML <- paste(
+  "<div class='math-block'>",
+  "<h4>README — LOTTO Rule Change &amp; App Notes</h4>",
+  "<p><b>LOTTO 6/49 regime change:</b> After <b>October 2023</b>, the game does not have an extra ball. Check <b>Omit LOTTO extra ball (after October 2023 &mdash; 6/49 only; press if data is after that)</b> when analyzing post-October 2023 draws so bonus columns and bonus diagnostics are excluded; leave it unchecked for earlier historical batches that include the extra ball.</p>",
+  "<p><b>Uniformity tab:</b> Kept as a descriptive frequency plot across <i>N</i> draws. For without-replacement pool games (such as LOTTO 6/49), the dashed line shows expected marginal count <i>E = N &middot; m / n</i>; classical &chi;<sup>2</sup> tests are omitted in favor of the gap and scan diagnostics.</p>",
+  "<p><b>Engine boundary:</b> <code>lottery_engine.rs</code> and <code>theory.R</code> remain unchanged; all updates live in <code>app.R</code>.</p>",
+  "</div>"
+)
+
 # ------------------------------------------------------------------ UI
 ui <- page_sidebar(
   title = "Lottery Integrity Lab",
@@ -328,19 +337,25 @@ ui <- page_sidebar(
     selectInput("game", "Game", c(
       "TZOKER 5/45 + 1/20" = "tzoker", "Eurojackpot 5/50 + 2/12" = "euro",
       "LOTTO 6/49 + extra" = "lotto", "PROTO 7 digits" = "proto", "Custom" = "custom")),
+    conditionalPanel("input.game == 'lotto'",
+                     checkboxInput(
+                       "lotto_omit_extra",
+                       "Omit LOTTO extra ball (after October 2023 — 6/49 only; press if data is after that)",
+                       FALSE
+                     )),
     conditionalPanel("input.game == 'custom'",
-      numericInput("n", "Main pool", 49, min = 2, max = 200),
-      numericInput("m", "Main picks", 6, min = 2, max = 20),
-      numericInput("bn", "Bonus pool", 0, min = 0, max = 200),
-      numericInput("bm", "Bonus picks", 0, min = 0, max = 2)),
+                     numericInput("n", "Main pool", 49, min = 2, max = 200),
+                     numericInput("m", "Main picks", 6, min = 2, max = 20),
+                     numericInput("bn", "Bonus pool", 0, min = 0, max = 200),
+                     numericInput("bm", "Bonus picks", 0, min = 0, max = 2)),
     fileInput("upload", "Choose CSV, XLS or XLSX", accept = c(".csv", ".xls", ".xlsx"), multiple = TRUE),
     checkboxInput("auto_append", "Append uploads to existing dataset", TRUE),
     layout_columns(col_widths = c(6, 6),
-      actionButton("open_paste", "Paste rows", class = "btn-outline-primary w-100"),
-      actionButton("undo_batch", "Undo last", class = "btn-outline-secondary w-100")),
+                   actionButton("open_paste", "Paste rows", class = "btn-outline-primary w-100"),
+                   actionButton("undo_batch", "Undo last", class = "btn-outline-secondary w-100")),
     layout_columns(col_widths = c(6, 6),
-      actionButton("replace_data", "Replace", class = "btn-outline-warning w-100"),
-      actionButton("clear_files", "Clear all", class = "btn-outline-danger w-100")),
+                   actionButton("replace_data", "Replace", class = "btn-outline-warning w-100"),
+                   actionButton("clear_files", "Clear all", class = "btn-outline-danger w-100")),
     checkboxInput("dedup", "Deduplicate by Draw ID", TRUE),
     uiOutput("stack_info"), uiOutput("main_ui"), uiOutput("bonus_ui"),
     numericInput("reps", "Monte Carlo repetitions", 2000, min = 100, max = LIM$max_reps),
@@ -354,31 +369,32 @@ ui <- page_sidebar(
   ),
   tags$div(class = "alert alert-warning", "Diagnostics test compatibility with a specified fair-draw model; they do not prove fraud or certify fairness."),
   navset_card_tab(id = "tabs",
-    nav_panel("Overview", value = "overview", uiOutput("metrics"), DTOutput("summary"), THEORY$overview),
-    nav_panel("Data", value = "data", verbatimTextOutput("status"), DTOutput("preview")),
-    nav_panel("Main gaps", value = "gaps", verbatimTextOutput("gap_text"), plotOutput("gap_plot", height = "420px"), THEORY$gaps),
-    nav_panel("PROTO CLT", value = "proto_clt", verbatimTextOutput("proto_gap_text"), plotOutput("proto_gap_plot", height = "420px"), DTOutput("clt_quantiles"), THEORY$proto_clt),
-    nav_panel("CLT (all games)", value = "clt_all", verbatimTextOutput("clt_all_text"), plotOutput("clt_all_plot", height = "420px"), THEORY$clt_all),
-    nav_panel("Small-N & corrected CLT", value = "clt_corrected", verbatimTextOutput("clt_corr_text"), DTOutput("clt_corr_table"), THEORY$clt_corrected),
-    nav_panel("PROTO MC mean trials", value = "proto_mc_trials", verbatimTextOutput("proto_trials_text"), plotOutput("proto_trials_plot", height = "420px"), THEORY$proto_mc_trials),
-    nav_panel("Whole-path MC envelope", value = "path_mc", verbatimTextOutput("path_mc_text"), plotOutput("path_mc_plot", height = "420px"), THEORY$path_mc),
-    nav_panel("Maximum gaps", value = "max", verbatimTextOutput("max_text"), plotOutput("max_plot", height = "420px"), THEORY$max),
-    nav_panel("Rolling scan", value = "rolling", verbatimTextOutput("roll_text"), plotOutput("roll_plot", height = "420px"), THEORY$rolling),
-    nav_panel("Uniformity", value = "uniform", plotOutput("uniform_plot", height = "420px"), THEORY$uniform),
-    nav_panel("Bonus diagnostics", value = "bonus", verbatimTextOutput("bonus_explain"), plotOutput("bonus_plot", height = "420px"), THEORY$bonus),
-    nav_panel("Eurojackpot star gap", value = "euro_gap", verbatimTextOutput("euro_explain"), plotOutput("euro_plot", height = "420px"), THEORY$euro_gap),
-    nav_panel("PROTO positions", value = "positions", plotOutput("position_plot", height = "420px"), DTOutput("positions"), THEORY$positions),
-    nav_panel("PROTO patterns", value = "patterns", plotOutput("patterns_plot", height = "420px"), plotOutput("step_plot", height = "360px"), plotOutput("even_plot", height = "360px"), plotOutput("high_plot", height = "360px"), THEORY$patterns),
-    nav_panel("Data quality", value = "quality", verbatimTextOutput("quality")),
-    nav_panel("Game test guide", value = "guide", GAME_GUIDE_UI()),
-    nav_panel("Theory & references", value = "theory", THEORY_REFERENCES)
+                  nav_panel("Overview", value = "overview", uiOutput("metrics"), DTOutput("summary"), THEORY$overview),
+                  nav_panel("Data", value = "data", verbatimTextOutput("status"), DTOutput("preview")),
+                  nav_panel("Main gaps", value = "gaps", verbatimTextOutput("gap_text"), plotOutput("gap_plot", height = "420px"), THEORY$gaps),
+                  nav_panel("PROTO CLT", value = "proto_clt", verbatimTextOutput("proto_gap_text"), plotOutput("proto_gap_plot", height = "420px"), DTOutput("clt_quantiles"), THEORY$proto_clt),
+                  nav_panel("CLT (all games)", value = "clt_all", verbatimTextOutput("clt_all_text"), plotOutput("clt_all_plot", height = "420px"), THEORY$clt_all),
+                  nav_panel("Small-N & corrected CLT", value = "clt_corrected", verbatimTextOutput("clt_corr_text"), DTOutput("clt_corr_table"), THEORY$clt_corrected),
+                  nav_panel("PROTO MC mean trials", value = "proto_mc_trials", verbatimTextOutput("proto_trials_text"), plotOutput("proto_trials_plot", height = "420px"), THEORY$proto_mc_trials),
+                  nav_panel("Whole-path MC envelope", value = "path_mc", verbatimTextOutput("path_mc_text"), plotOutput("path_mc_plot", height = "420px"), THEORY$path_mc),
+                  nav_panel("Maximum gaps", value = "max", verbatimTextOutput("max_text"), plotOutput("max_plot", height = "420px"), THEORY$max),
+                  nav_panel("Rolling scan", value = "rolling", verbatimTextOutput("roll_text"), plotOutput("roll_plot", height = "420px"), THEORY$rolling),
+                  nav_panel("Uniformity", value = "uniform", plotOutput("uniform_plot", height = "420px"), THEORY$uniform),
+                  nav_panel("Bonus diagnostics", value = "bonus", verbatimTextOutput("bonus_explain"), plotOutput("bonus_plot", height = "420px"), THEORY$bonus),
+                  nav_panel("Eurojackpot star gap", value = "euro_gap", verbatimTextOutput("euro_explain"), plotOutput("euro_plot", height = "420px"), THEORY$euro_gap),
+                  nav_panel("PROTO positions", value = "positions", plotOutput("position_plot", height = "420px"), DTOutput("positions"), THEORY$positions),
+                  nav_panel("PROTO patterns", value = "patterns", plotOutput("patterns_plot", height = "420px"), plotOutput("step_plot", height = "360px"), plotOutput("even_plot", height = "360px"), plotOutput("high_plot", height = "360px"), THEORY$patterns),
+                  nav_panel("Data quality", value = "quality", verbatimTextOutput("quality")),
+                  nav_panel("Game test guide", value = "guide", GAME_GUIDE_UI()),
+                  nav_panel("Theory & references", value = "theory", THEORY_REFERENCES),
+                  nav_panel("README", value = "readme", HTML(README_HTML))
   )
 )
 
 # ------------------------------------------------------------------ server
 server <- function(input, output, session) {
   rv <- reactiveValues(batches = list(), files = character(), last_upload_sig = NULL)
-
+  
   push_batches <- function(new_batches, labels, append = TRUE) {
     if (isTRUE(append)) {
       rv$batches <- c(rv$batches, new_batches)
@@ -394,7 +410,7 @@ server <- function(input, output, session) {
     lapply(seq_len(nrow(input$upload)), function(i) read_data(input$upload$datapath[i], input$upload$name[i]))
   }
   safe_read <- function() tryCatch(read_uploads(), error = function(e) { showNotification(conditionMessage(e), type = "error"); NULL })
-
+  
   observeEvent(input$upload, {
     req(input$upload)
     sig <- paste(input$upload$name, input$upload$size, collapse = "|")
@@ -403,13 +419,13 @@ server <- function(input, output, session) {
     b <- safe_read(); req(b)
     push_batches(b, input$upload$name, append = isTRUE(input$auto_append))
   })
-
+  
   observeEvent(input$open_paste, {
     showModal(modalDialog(title = "Append rows to dataset",
-      textAreaInput("pasted_rows", NULL, rows = 8, width = "100%", placeholder = "2801,2026-01-04,3,14,22,31,40,9"),
-      footer = tagList(modalButton("Cancel"), actionButton("confirm_paste", "Append rows", class = "btn-primary"))))
+                          textAreaInput("pasted_rows", NULL, rows = 8, width = "100%", placeholder = "2801,2026-01-04,3,14,22,31,40,9"),
+                          footer = tagList(modalButton("Cancel"), actionButton("confirm_paste", "Append rows", class = "btn-primary"))))
   })
-
+  
   observeEvent(input$confirm_paste, {
     txt <- trimws(input$pasted_rows); req(nzchar(txt))
     if (nchar(txt) > MAX_PASTE_CHARS) { showNotification("Pasted text is too large.", type = "error"); return() }
@@ -425,7 +441,7 @@ server <- function(input, output, session) {
     push_batches(list(d), "pasted_rows", append = TRUE)
     removeModal()
   })
-
+  
   observeEvent(input$undo_batch, {
     if (length(rv$batches) > 0) {
       idx <- length(rv$batches)
@@ -449,7 +465,7 @@ server <- function(input, output, session) {
     rv$files <- character()
     rv$last_upload_sig <- NULL
   })
-
+  
   raw <- reactive({
     req(length(rv$batches) > 0)
     d <- bind_batches(rv$batches, dedup = isTRUE(input$dedup))
@@ -461,12 +477,19 @@ server <- function(input, output, session) {
     tags$div(class = "small text-muted mb-2", tags$strong(paste0(length(rv$files), " batch(es) · ", nrow(raw()), " rows")), tags$br(), paste(rv$files, collapse = " + "))
   })
   rules <- reactive({
-    if (input$game != "custom") return(GAMES[[input$game]])
+    if (input$game != "custom") {
+      r <- GAMES[[input$game]]
+      if (identical(input$game, "lotto") && isTRUE(input$lotto_omit_extra)) {
+        r["bn"] <- 0L
+        r["bm"] <- 0L
+      }
+      return(r)
+    }
     n <- clamp_int(input$n, 2, 200); m <- clamp_int(input$m, 2, min(20, n))
     bn <- clamp_int(input$bn, 0, 200); bm <- clamp_int(input$bm, 0, min(2, bn))
     c(n = n, m = m, bn = bn, bm = bm)
   })
-
+  
   sync_game_tabs <- function(r, reset_overview = FALSE) {
     is_proto <- identical(input$game, "proto")
     has_bonus <- !is_proto && isTRUE(r["bm"] > 0)
@@ -485,12 +508,12 @@ server <- function(input, output, session) {
     if (isTRUE(reset_overview)) nav_select("tabs", "overview")
   }
   observeEvent(input$game, {
-    sync_game_tabs(rules(), reset_overview = TRUE)
+    r <- rules()
+    sync_game_tabs(r, reset_overview = TRUE)
     if (length(rv$batches) > 0) {
       d <- tryCatch(raw(), error = function(e) NULL)
       if (!is.null(d)) {
         nm <- setdiff(names(d), ".source_file")
-        r <- rules()
         if (r["bm"] > 0) {
           if (identical(input$game, "euro") || r["bm"] == 2L) {
             g <- grep("^E[12]$|star|bonus", nm, value = TRUE, ignore.case = TRUE)
@@ -502,12 +525,15 @@ server <- function(input, output, session) {
       }
     }
   }, ignoreInit = FALSE)
+  observeEvent(input$lotto_omit_extra, {
+    if (identical(input$game, "lotto")) sync_game_tabs(rules(), FALSE)
+  }, ignoreInit = TRUE)
   observeEvent(list(input$n, input$m, input$bn, input$bm), { if (identical(input$game, "custom")) sync_game_tabs(rules(), FALSE) }, ignoreInit = TRUE)
-
+  
   observeEvent(input$tabs, {
     session$sendCustomMessage("typeset_math", list())
   }, ignoreInit = FALSE)
-
+  
   output$main_ui <- renderUI({
     d <- raw(); nm <- setdiff(names(d), ".source_file"); r <- rules()
     if (input$game == "proto") {
@@ -521,7 +547,11 @@ server <- function(input, output, session) {
     }
   })
   output$bonus_ui <- renderUI({
-    req(input$game != "proto"); d <- raw(); nm <- setdiff(names(d), ".source_file"); r <- rules(); req(r["bm"] > 0)
+    req(input$game != "proto")
+    d <- raw()
+    nm <- setdiff(names(d), ".source_file")
+    r <- rules()
+    if (r["bm"] <= 0) return(NULL)
     if (identical(input$game, "euro") || r["bm"] == 2L) {
       g <- grep("^E[12]$|star|bonus", nm, value = TRUE, ignore.case = TRUE)
       if (length(g) < r["bm"]) {
@@ -536,12 +566,11 @@ server <- function(input, output, session) {
       rem <- setdiff(nm, c("Draw", "Date", paste0("N", 1:20), sel))
       sel <- head(c(sel, rem), r["bm"])
     }
-    input_id <- paste0("bonus_", input$game, "_", as.integer(r["bm"]))
     selectInput("bonus", "Bonus columns", nm, selected = sel, multiple = TRUE)
   })
   outputOptions(output, "main_ui", suspendWhenHidden = FALSE)
   outputOptions(output, "bonus_ui", suspendWhenHidden = FALSE)
-
+  
   res <- eventReactive(input$run, {
     d <- raw(); r <- rules(); req(input$main)
     reps <- clamp_int(input$reps, 100, LIM$max_reps); seed <- clamp_int(input$seed, 1, 2000000000)
@@ -559,9 +588,11 @@ server <- function(input, output, session) {
     } else {
       x <- mat(d, input$main); good <- valid(x, r["n"], r["m"]); b <- NULL
       if (r["bm"] > 0) {
-        validate(need(length(input$bonus) == r["bm"], "Select the bonus columns"))
+        validate(need(!is.null(input$bonus) && length(input$bonus) == r["bm"], "Select the bonus columns"))
         b <- mat(d, input$bonus); good <- good & valid(b, r["bn"], r["bm"])
-        if (r["bn"] == r["n"] && r["bm"] == 1) good <- good & !vapply(seq_len(nrow(x)), function(i) isTRUE(b[i, 1] %in% x[i, ]), logical(1))
+        if (r["bn"] == r["n"] && r["bm"] == 1) {
+          good <- good & !vapply(seq_len(nrow(x)), function(i) isTRUE(b[i, 1] %in% x[i, ]), logical(1))
+        }
       }
       validate(need(any(good), "No valid draws"))
       x <- x[good, , drop = FALSE]; if (!is.null(b)) b <- b[good, , drop = FALSE]
@@ -578,7 +609,7 @@ server <- function(input, output, session) {
     src_files <- unique(as.character(d$.source_file))
     mixed_sources <- length(src_files) > 1 && (
       (input$game == "tzoker" && any(grepl("euro", src_files, ignore.case = TRUE))) ||
-      (input$game == "euro" && any(grepl("joker|tzoker", src_files, ignore.case = TRUE)))
+        (input$game == "euro" && any(grepl("joker|tzoker", src_files, ignore.case = TRUE)))
     )
     if (isTRUE(mixed_sources)) {
       showNotification("Stacked files appear to mix different games; verify your game selection and column mapping.", type = "warning")
@@ -588,7 +619,7 @@ server <- function(input, output, session) {
     }
     z
   })
-
+  
   tbl <- reactive({
     p <- res()$p
     data.frame(Test = names(p), `Monte Carlo p` = unname(p), `BH-adjusted p` = engine_bh_adjust(p), check.names = FALSE)
@@ -602,9 +633,9 @@ server <- function(input, output, session) {
     z <- res(); d <- tbl()
     bh_sig <- if (isTRUE(input$adjust)) sum(d[["BH-adjusted p"]] < 0.05, na.rm = TRUE) else NA_integer_
     layout_columns(col_widths = c(4, 4, 4),
-      value_box("Valid draws", z$N, theme = "primary"),
-      value_box("Rejected rows", z$rejected, theme = "secondary"),
-      value_box("BH p < 0.05", if (is.na(bh_sig)) "Off" else bh_sig, theme = "success"))
+                   value_box("Valid draws", z$N, theme = "primary"),
+                   value_box("Rejected rows", z$rejected, theme = "secondary"),
+                   value_box("BH p < 0.05", if (is.na(bh_sig)) "Off" else bh_sig, theme = "success"))
   })
   output$status <- renderPrint({
     if (!length(rv$files)) cat("Upload files, paste rows, then click Analyze")
@@ -616,7 +647,7 @@ server <- function(input, output, session) {
     cat("Batches:", paste(z$files, collapse = " -> "), "\nImported:", z$total, " Valid:", z$N, " Rejected:", z$rejected,
         "\nDuplicate draw IDs:", if (is.na(z$duplicates)) "No recognized ID" else z$duplicates, "\n", z$order_warning, "\n")
   })
-
+  
   plot_compare <- function(labels, obs, expected, title, xlab) {
     lbl <- as.character(labels)
     obs <- as.numeric(obs)
@@ -638,7 +669,7 @@ server <- function(input, output, session) {
       labs(title = title, x = xlab, y = "Proportion", fill = NULL) +
       theme_lab(base_size = 14)
   }
-
+  
   output$gap_text <- renderPrint({
     z <- res(); req(!z$is_proto)
     cat("Minimum gap p =", signif(z$p["min_gap"], 4), "| consecutive-pair draw rate =", round(100 * z$consec_rate, 2), "%\n")
@@ -650,7 +681,7 @@ server <- function(input, output, session) {
     if (sum(exp_p, na.rm = TRUE) > 1.5) exp_p <- exp_p / z$N
     plot_compare(seq_len(k), z$min_props[seq_len(k)], exp_p, "Minimum adjacent gap", "Minimum gap")
   })
-
+  
   output$max_text <- renderPrint({
     z <- res()
     cat("Max gap p =", signif(z$p["max_gap"], 4), "| mean max-gap p =", signif(z$p["mean_max_gap"], 4),
@@ -670,7 +701,7 @@ server <- function(input, output, session) {
       plot_compare(seq_len(k), z$max_props[seq_len(k)], exp_p, "Maximum adjacent gap", "Max gap")
     }
   })
-
+  
   output$proto_gap_text <- renderPrint({
     z <- res(); req(z$is_proto)
     cat("Mean =", round(z$obs_mean, 3), "| SD =", round(z$obs_sd, 3), "| Z =", round(z$z_mean, 3), "| CLT p =", signif(z$clt_p, 4), "\n")
@@ -694,7 +725,7 @@ server <- function(input, output, session) {
     d <- data.frame(Quantile = probs, Observed = engine_quantiles(z$sums, probs), Normal_approx = z$norm_quantiles)
     datatable(d, rownames = FALSE, options = list(dom = "t")) |> formatRound(c("Observed", "Normal_approx"), 2)
   })
-
+  
   output$clt_all_text <- renderPrint({
     c_res <- res()$clt_corr
     cat("N =", c_res$N, "| mu =", round(c_res$mu, 3), "| var_S =", round(c_res$var_s, 3), "| FPC =", round(c_res$fpc, 4),
@@ -707,7 +738,7 @@ server <- function(input, output, session) {
       geom_hline(yintercept = c(-1.96, 1.96), linetype = "dashed", colour = LAB_COLORS$alert) +
       labs(title = "Cumulative Z(n) path", x = "Draw index n", y = "Z(n)") + theme_lab()
   })
-
+  
   output$clt_corr_text <- renderPrint({
     c_res <- res()$clt_corr
     cat("t-stat =", round(c_res$t_stat, 3), "| p_t =", signif(c_res$p_t, 4),
@@ -724,7 +755,7 @@ server <- function(input, output, session) {
     )
     datatable(d, rownames = FALSE, options = list(dom = "t")) |> formatSignif(c("Statistic", "p_value"), 4)
   })
-
+  
   output$proto_trials_text <- renderPrint({
     tm <- res()$trial_means
     cat("Trials =", tm$trials, "| D_L2 =", signif(tm$d_l2, 4), " (p =", signif(tm$p_l2, 4), ")",
@@ -739,7 +770,7 @@ server <- function(input, output, session) {
       scale_colour_manual(values = c("Observed" = LAB_COLORS$observed, "MC mean" = LAB_COLORS$ideal)) +
       labs(title = "PROTO cumulative Z path vs MC trial mean", x = "Draw index n", y = "Z(n)", colour = NULL) + theme_lab()
   })
-
+  
   output$path_mc_text <- renderPrint({
     z <- res(); req(z$is_proto)
     cat("Observed sup |Z(n)| =", round(z$obs_sup, 3), "| 95% bound =", round(z$clt_c95, 3), "| p =", signif(z$clt_sup_p, 4), "\n")
@@ -753,7 +784,7 @@ server <- function(input, output, session) {
       geom_line(aes(y = obs), colour = LAB_COLORS$observed, linewidth = 0.9) +
       labs(title = "Whole-path supremum envelope", x = "Draw index n", y = "Z(n)") + theme_lab()
   })
-
+  
   output$roll_text <- renderPrint({
     z <- res()
     cat("Rolling scan p =", signif(z$p[if (z$is_proto) "roll" else "rolling_scan"], 4), "| window =", z$window, "\n")
@@ -764,28 +795,38 @@ server <- function(input, output, session) {
     ggplot(d, aes(n, val)) + geom_line(colour = LAB_COLORS$observed, linewidth = 0.9) +
       labs(title = paste0("Rolling statistic (window = ", z$window, ")"), x = "Draw index", y = "Value") + theme_lab()
   })
-
+  
   output$uniform_plot <- renderPlot({
     z <- res()
     if (z$is_proto) {
       lbl <- as.character(0:9)
       obs_c <- as.numeric(z$counts)
+      exp_c <- z$N * 7 / 10
       d <- data.frame(item = factor(lbl, levels = lbl), count = obs_c)
       ggplot(d, aes(x = item, y = count)) +
         geom_col(width = 0.74, fill = LAB_COLORS$observed, colour = LAB_COLORS$border, linewidth = 0.35) +
-        labs(title = "PROTO digit counts (observed only)", x = "Digit", y = "Count") + theme_lab()
+        geom_hline(yintercept = exp_c, linetype = "dashed", colour = LAB_COLORS$ideal, linewidth = 0.9) +
+        labs(title = "PROTO digit frequencies", subtitle = sprintf("Observed counts (dashed line: expected E = %.1f)", exp_c), x = "Digit", y = "Count") + theme_lab()
     } else {
       r <- z$rules
       n_pool <- as.integer(r["n"])
+      m_pick <- as.integer(r["m"])
+      exp_c <- z$N * m_pick / n_pool
       lbl <- as.character(seq_len(n_pool))
       obs_c <- as.numeric(z$maincounts)[seq_len(n_pool)]
       d <- data.frame(item = factor(lbl, levels = lbl), count = obs_c)
       ggplot(d, aes(x = item, y = count)) +
         geom_col(width = 0.74, fill = LAB_COLORS$observed, colour = LAB_COLORS$border, linewidth = 0.35) +
-        labs(title = "Main number counts (observed only, no replacement)", x = "Number", y = "Count") + theme_lab()
+        geom_hline(yintercept = exp_c, linetype = "dashed", colour = LAB_COLORS$ideal, linewidth = 0.9) +
+        labs(
+          title = "Main number frequencies (without replacement)",
+          subtitle = sprintf("Observed counts (dashed line: expected E = %.1f; descriptive QA plot)", exp_c),
+          x = "Number", y = "Count"
+        ) +
+        theme_lab()
     }
   })
-
+  
   output$bonus_explain <- renderPrint({
     z <- res(); req(!z$is_proto, !is.null(z$bonuscounts))
     b_picks <- as.integer(z$rules["bm"])
@@ -822,7 +863,7 @@ server <- function(input, output, session) {
         labs(title = "Bonus counts (observed only; multi-ball draw)", x = "Bonus value", y = "Count") + theme_lab()
     }
   })
-
+  
   output$euro_explain <- renderPrint({
     z <- res(); req(!z$is_proto, !is.null(z$bonusgap))
     cat("Two-bonus gap p =", signif(z$p["bonus_min_gap"], 4), "| mean gap =", round(z$bonus_mean_gap, 3), "\n")
@@ -835,7 +876,7 @@ server <- function(input, output, session) {
     if (sum(exp_p, na.rm = TRUE) > 1.5) exp_p <- exp_p / z$N
     plot_compare(seq_len(k), z$bonusgap[seq_len(k)], exp_p, "Bonus star gap |B2 - B1|", "Gap")
   })
-
+  
   output$position_plot <- renderPlot({
     z <- res(); req(z$is_proto)
     exp_v <- z$N / 10
@@ -853,7 +894,7 @@ server <- function(input, output, session) {
     d <- data.frame(Position = paste0("D", 1:7), Chisq = z$rp$out_pos_chisq, Adj_Corr_Next = c(z$rp$out_adj_cors, NA_real_))
     datatable(d, rownames = FALSE, options = list(dom = "t")) |> formatRound(c("Chisq", "Adj_Corr_Next"), 3)
   })
-
+  
   output$patterns_plot <- renderPlot({
     z <- res(); req(z$is_proto)
     plot_compare(1:7, engine_props(z$rp$out_obs_distinct, z$N), PROTO_REF$distinct, "Distinct digits per draw", "Distinct digits")
@@ -871,7 +912,7 @@ server <- function(input, output, session) {
     z <- res(); req(z$is_proto)
     plot_compare(0:7, engine_props(z$rp$out_obs_high, z$N), BINOM7_THEORY, "High digits (5-9) per draw", "Count")
   })
-
+  
   # --- downloads
   output$csv <- downloadHandler(filename = function() paste0("lottery_", Sys.Date(), ".csv"),
                                 content = function(file) write.csv(tbl(), file, row.names = FALSE))
@@ -884,10 +925,10 @@ server <- function(input, output, session) {
       meta <- sprintf("<p>Game: %s | valid draws: %d | rejected: %d | repetitions: %d | seed: %d | files: %s</p>",
                       htmltools::htmlEscape(z$game), z$N, z$rejected, z$reps, z$seed, htmltools::htmlEscape(paste(z$files, collapse = ", ")))
       writeLines(paste0("<!doctype html><meta charset='utf-8'><title>Lottery audit</title><h2>Lottery audit</h2>", meta,
-        "<table border='1' cellpadding='4'>", head, rows, "</table>",
-        "<p><i>Diagnostics test compatibility with a fair-draw model; they do not prove fraud or certify fairness. ",
-        "Monte Carlo p = (1 + exceedances)/(B + 1). BH-adjusted values are exploratory because the tests overlap.</i></p>"),
-        file, useBytes = TRUE)
+                        "<table border='1' cellpadding='4'>", head, rows, "</table>",
+                        "<p><i>Diagnostics test compatibility with a fair-draw model; they do not prove fraud or certify fairness. ",
+                        "Monte Carlo p = (1 + exceedances)/(B + 1). BH-adjusted values are exploratory because the tests overlap.</i></p>"),
+                 file, useBytes = TRUE)
     })
 }
 
